@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PassGuard - Password Strength Checker</title>
+<style>
+:root{--bg:#eef3f1;--card:#fff;--ink:#10302b;--line:#c5d5d0;--main:#0f6b5c;--bad:#c0392b;--mid:#c98a00;--good:#1e8449}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:560px;margin:auto;padding:16px}
+h1{margin:8px 0 0}h2{font-size:1.1rem;margin:0 0 8px}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;margin-top:16px}
+input[type=text],input[type=password]{width:100%;padding:12px;font-size:1.1rem;border:2px solid var(--line);border-radius:6px}
+button{background:var(--main);color:#fff;border:0;border-radius:6px;padding:10px 14px;font-size:1rem;margin:8px 6px 0 0}
+#bar{height:14px;background:var(--line);border-radius:7px;margin-top:12px;overflow:hidden}
+#fill{height:100%;width:0}
+ul{padding-left:20px;margin:8px 0}
+table{width:100%;border-collapse:collapse;font-size:.85rem}
+td,th{border-bottom:1px solid var(--line);padding:6px 2px;text-align:left}
+#gen{font-family:monospace;font-size:1.1rem;word-break:break-all}
+</style>
+</head>
+<body>
+<main>
+<h1>PassGuard</h1>
+<p>Check how strong your password is. Your password is never saved or sent anywhere.</p>
+
+<section>
+<h2>Check password</h2>
+<input id="pw" type="password" placeholder="Type a test password" autocomplete="off">
+<label><input id="show" type="checkbox"> Show password</label>
+<div id="bar"><div id="fill"></div></div>
+<p id="result">Type to see the strength.</p>
+<ul id="tips"></ul>
+<button id="save">Save result</button>
+</section>
+
+<section>
+<h2>Generate strong password</h2>
+<p id="gen">Press the button.</p>
+<button id="make">Generate</button><button id="use">Check this password</button>
+</section>
+
+<section>
+<h2>Dashboard (saved data)</h2>
+<p id="stats"></p>
+<table><thead><tr><th>Date and time</th><th>Length</th><th>Score</th><th>Strength</th></tr></thead><tbody id="rows"></tbody></table>
+<button id="clear">Clear data</button>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const common = ['password','123456','qwerty','admin','welcome','iloveyou','india123','abc123'];
+const KEY = 'passguard';
+let last = null;
+
+function analyse(p) {
+  const tips = [];
+  let score = 0;
+  if (p.length >= 8) score++; else tips.push('Use at least 8 characters.');
+  if (p.length >= 12) score++; else tips.push('12 or more characters is better.');
+  if (/[a-z]/.test(p) && /[A-Z]/.test(p)) score++; else tips.push('Mix capital and small letters.');
+  if (/\d/.test(p)) score++; else tips.push('Add a number.');
+  if (/[^A-Za-z0-9]/.test(p)) score++; else tips.push('Add a symbol like @ # !');
+  if (common.some(w => p.toLowerCase().includes(w))) { score = Math.min(score, 1); tips.push('Avoid common words and patterns.'); }
+  if (/(.)\1\1/.test(p)) { score = Math.max(score - 1, 0); tips.push('Do not repeat one character again and again.'); }
+  const level = score <= 2 ? 'Weak' : score <= 4 ? 'Medium' : 'Strong';
+  return { score, level, tips, length: p.length };
+}
+
+function check() {
+  const p = $('pw').value;
+  last = p ? analyse(p) : null;
+  $('fill').style.width = last ? Math.max(last.score, 0.3) * 20 + '%' : '0';
+  if (last) $('fill').style.background = { Weak: 'var(--bad)', Medium: 'var(--mid)', Strong: 'var(--good)' }[last.level];
+  $('result').textContent = last ? last.level + ' (' + last.score + '/5)' : 'Type to see the strength.';
+  $('tips').innerHTML = last ? last.tips.map(t => '<li>' + t + '</li>').join('') : '';
+}
+
+function load() {
+  try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; }
+}
+
+function draw() {
+  const data = load();
+  const count = l => data.filter(d => d.level === l).length;
+  $('stats').textContent = 'Total ' + data.length + ', Weak ' + count('Weak') + ', Medium ' + count('Medium') + ', Strong ' + count('Strong');
+  $('rows').innerHTML = data.slice(-10).reverse().map(d => '<tr><td>' + d.time + '</td><td>' + d.length + '</td><td>' + d.score + '/5</td><td>' + d.level + '</td></tr>').join('');
+}
+
+function randomInt(n) {
+  const a = new Uint32Array(1), limit = Math.floor(4294967296 / n) * n;
+  do crypto.getRandomValues(a); while (a[0] >= limit);
+  return a[0] % n;
+}
+
+function generate() {
+  const sets = ['abcdefghijkmnpqrstuvwxyz', 'ABCDEFGHJKLMNPQRSTUVWXYZ', '23456789', '@#$%&*!?'];
+  let p;
+  do {
+    p = Array.from({ length: 16 }, () => { const all = sets.join(''); return all[randomInt(all.length)]; }).join('');
+  } while (analyse(p).score < 5 || !sets.every(s => [...p].some(c => s.includes(c))));
+  $('gen').textContent = p;
+}
+
+$('pw').oninput = check;
+$('show').onchange = e => $('pw').type = e.target.checked ? 'text' : 'password';
+$('make').onclick = generate;
+$('use').onclick = () => { const g = $('gen').textContent; if (g.length === 16) { $('pw').value = g; check(); } };
+$('save').onclick = () => {
+  if (!last) return alert('Type a password first.');
+  const data = load();
+  data.push({ time: new Date().toLocaleString(), length: last.length, score: last.score, level: last.level });
+  try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { alert('Could not save in this browser.'); }
+  draw();
+};
+$('clear').onclick = () => { if (confirm('Delete all saved results?')) { localStorage.removeItem(KEY); draw(); } };
+draw();
+</script>
+</body>
+</html>
